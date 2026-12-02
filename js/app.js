@@ -1,4 +1,4 @@
-import { parseSource, buildBank, renderInline, renderPassage, renderFreeText, passageText, escapeHtml as esc } from "./parser.js";
+import { parseSource, buildBank, renderInline, renderPassage, renderFreeText, passageText, escapeHtml as esc, DOMAINS, OTHER_TYPE } from "./parser.js";
 import * as ai from "./ai.js";
 
 const LS_KEY = "sat-tutor-v2";
@@ -15,7 +15,8 @@ const app = document.getElementById("app");
 function defaults() {
   return {
     settings: { apiKey: "", model: ai.DEFAULT_MODEL, lang: "en" },
-    current: null, // { ids: [...], date: "YYYY-MM-DD" } — the 10 questions on the home screen
+    current: null, // { ids: [...], date: "YYYY-MM-DD", focus } — the 10 questions on the home screen
+    focus: "all", // question type to practise, or "all" for a mix
     done: {}, // question id -> { pick, key, correct, at }: every question answered so far
     aiKeys: {}, // question id -> "A".."D" | "skip", for questions with no answer in the source
     analysis: {}, // "id|lang" -> analysis
@@ -91,9 +92,12 @@ function shuffle(arr) {
   return arr;
 }
 
-// Random questions the student has not completed, avoiding `avoid` when there are enough others.
+const inFocus = (q, focus = state.focus) => focus === "all" || q.category === focus;
+
+// Random questions of the chosen type that the student has not completed,
+// avoiding `avoid` when there are enough others.
 function pickQuestions(n, avoid = new Set()) {
-  const open = [...bank.values()].filter((q) => usable(q) && !isDone(q.id));
+  const open = [...bank.values()].filter((q) => usable(q) && !isDone(q.id) && inFocus(q));
   const fresh = shuffle(open.filter((q) => !avoid.has(q.id)));
   const picked = [...fresh, ...shuffle(open.filter((q) => avoid.has(q.id)))].slice(0, n);
   return picked.map((q) => q.id);
@@ -101,7 +105,7 @@ function pickQuestions(n, avoid = new Set()) {
 
 function refreshSet() {
   const avoid = new Set(state.current?.ids || []);
-  state.current = { ids: pickQuestions(QUIZ_SIZE, avoid), date: dateStr() };
+  state.current = { ids: pickQuestions(QUIZ_SIZE, avoid), date: dateStr(), focus: state.focus };
   uiState.clear();
   save();
 }
@@ -110,8 +114,37 @@ function refreshSet() {
 function ensureCurrent() {
   const cur = state.current;
   if (cur) cur.ids = cur.ids.filter((id) => bank.has(id));
-  if (!cur || !cur.ids.length || cur.date !== dateStr()) refreshSet();
+  const focusChanged = cur && (cur.focus || "all") !== state.focus;
+  if (!cur || !cur.ids.length || cur.date !== dateStr() || focusChanged) refreshSet();
   return state.current;
+}
+
+// Per-type counts: how many questions, how many left, and how the student is doing.
+function typeStats() {
+  const stats = new Map();
+  const get = (t) => {
+    if (!stats.has(t)) stats.set(t, { total: 0, left: 0, done: 0, correct: 0 });
+    return stats.get(t);
+  };
+  get("all");
+  for (const q of bank.values()) {
+    if (!usable(q)) continue;
+    for (const t of ["all", q.category]) {
+      const s = get(t);
+      s.total++;
+      const d = state.done[q.id];
+      if (!d) s.left++;
+      else {
+        s.done++;
+        if (d.correct) s.correct++;
+      }
+    }
+  }
+  return stats;
+}
+
+function typeLabel(t) {
+  return t === "all" ? "All types (mixed)" : t;
 }
 
 function setStats(ids) {
@@ -120,16 +153,17 @@ function setStats(ids) {
   return { total: ids.length, answered, correct, complete: answered === ids.length };
 }
 
+// Questions of the chosen type still to do.
 function openCount() {
   let n = 0;
-  for (const q of bank.values()) if (usable(q) && !isDone(q.id)) n++;
+  for (const q of bank.values()) if (usable(q) && !isDone(q.id) && inFocus(q)) n++;
   return n;
 }
 
-// Completed questions, newest first, optionally only right or only wrong ones.
-function completedIds(filter = "all") {
+// Completed questions, newest first, optionally only right / wrong ones and only one type.
+function completedIds(filter = "all", type = "all") {
   return Object.entries(state.done)
-    .filter(([id, d]) => bank.has(id) && (filter === "all" || (filter === "wrong" ? !d.correct : d.correct)))
+    .filter(([id, d]) => bank.has(id) && inFocus(bank.get(id), type) && (filter === "all" || (filter === "wrong" ? !d.correct : d.correct)))
     .sort((a, b) => b[1].at - a[1].at)
     .map(([id]) => id);
 }
@@ -245,20 +279,23 @@ function homeView() {
   }
   const cur = ensureCurrent();
   const s = setStats(cur.ids);
-  const doneCount = completedIds().length;
+  const stats = typeStats();
+  const all = stats.get("all");
   const left = openCount();
-  const correctTotal = Object.entries(state.done).filter(([id, d]) => bank.has(id) && d.correct).length;
+  const focusTag = `<span class="tag">${esc(typeLabel(state.focus))}</span>`;
 
   const setCard = cur.ids.length
     ? `<section class="card hero">
         <div class="eyebrow">${esc(prettyDate(cur.date))}</div>
-        <h2>Your 10 questions</h2>
-        <p class="muted">${s.total} questions · Reading and Writing</p>
+        <h2>Your ${s.total} questions</h2>
+        ${focusTag}
         ${progressBar(s)}
         <p class="stat-line">${s.answered ? `${s.answered} of ${s.total} answered · ${s.correct} correct` : "Not started yet"}</p>
         <button class="btn primary block" data-action="open-set">${!s.answered ? "Start quiz" : s.complete ? "See results" : "Continue quiz"}</button>
       </section>`
-    : `<section class="card hero"><h2>All done!</h2><p class="muted">You have completed every question in the bank. Review them under Completed.</p></section>`;
+    : `<section class="card hero"><h2>All done!</h2>${focusTag}<p class="muted">${
+        state.focus === "all" ? "You have completed every question in the bank." : "You have completed every question of this type."
+      } Choose another type below, or review them under Completed.</p></section>`;
 
   const keyHint = state.settings.apiKey
     ? ""
@@ -268,16 +305,44 @@ function homeView() {
   <main>
     ${setCard}
     <div class="btn-row">
-      <button class="btn" data-action="refresh" ${left ? "" : "disabled"}>↻ New 10 questions</button>
-      <button class="btn" data-action="completed">✓ Completed (${doneCount})</button>
+      <button class="btn" data-action="refresh" ${left ? "" : "disabled"}>↻ New ${Math.min(QUIZ_SIZE, left) || QUIZ_SIZE} questions</button>
+      <button class="btn" data-action="completed">✓ Completed (${all.done})</button>
     </div>
-    <section class="card stats">
-      <div><b>${doneCount}</b><small>completed</small></div>
-      <div><b>${left}</b><small>to go</small></div>
-      <div><b>${doneCount ? Math.round((correctTotal / doneCount) * 100) + "%" : "–"}</b><small>accuracy</small></div>
-    </section>
+    ${typePicker(stats)}
     ${keyHint}
   </main>`;
+}
+
+function accuracyChip(st) {
+  if (!st.done) return `<span class="acc none">–</span>`;
+  const pct = Math.round((st.correct / st.done) * 100);
+  // Only flag a type as weak once there are enough answers to tell.
+  const level = st.done < 5 ? "" : pct >= 80 ? "good" : pct >= 60 ? "mid" : "weak";
+  return `<span class="acc ${level}">${pct}%</span>`;
+}
+
+function typeRow(t, st) {
+  const on = state.focus === t;
+  return `<li><button class="type-row ${on ? "on" : ""}" data-action="focus" data-type="${esc(t)}" ${st.left || on ? "" : "disabled"} aria-pressed="${on}">
+    <span class="type-main"><b>${esc(typeLabel(t))}</b><small>${st.left} left · ${st.done} done${st.done ? ` · ${st.correct} correct` : ""}</small></span>
+    ${accuracyChip(st)}
+  </button></li>`;
+}
+
+function typePicker(stats) {
+  const empty = { total: 0, left: 0, done: 0, correct: 0 };
+  const groups = DOMAINS.map((d) => {
+    const rows = d.types.filter((t) => stats.has(t)).map((t) => typeRow(t, stats.get(t))).join("");
+    return rows ? `<h4>${esc(d.name)} <span class="zh">${esc(d.zh)}</span></h4><ul class="type-list">${rows}</ul>` : "";
+  }).join("");
+  const other = stats.has(OTHER_TYPE) ? `<h4>Other <span class="zh">未识别类型</span></h4><ul class="type-list">${typeRow(OTHER_TYPE, stats.get(OTHER_TYPE))}</ul>` : "";
+  return `<section class="card">
+    <h3>Practice by type</h3>
+    <p class="muted small">Tap a type to get ${QUIZ_SIZE} questions of only that type. The percentage is the accuracy so far: red means it needs more practice.</p>
+    <ul class="type-list">${typeRow("all", stats.get("all") || empty)}</ul>
+    ${groups}
+    ${other}
+  </section>`;
 }
 
 function optionButtons(q, { pick, answer, disabled }) {
@@ -353,7 +418,7 @@ function quizView() {
 }
 
 function reviewView() {
-  const list = completedIds(view.filter);
+  const list = completedIds(view.filter, view.type);
   const idx = list.indexOf(view.id);
   const q = bank.get(view.id);
   if (!q) return completedView();
@@ -495,8 +560,14 @@ function snippet(q) {
 
 function completedView() {
   const filter = view.filter || "all";
-  const all = completedIds();
-  const list = completedIds(filter);
+  const type = view.type || "all";
+  const all = completedIds("all", type);
+  const list = completedIds(filter, type);
+  const doneTypes = new Set(completedIds().map((id) => bank.get(id).category));
+  const typeOptions = ["all", ...DOMAINS.flatMap((d) => d.types), OTHER_TYPE]
+    .filter((t) => t === "all" || doneTypes.has(t) || t === type)
+    .map((t) => `<option value="${esc(t)}" ${t === type ? "selected" : ""}>${esc(t === "all" ? "All types" : t)}</option>`)
+    .join("");
   const wrong = all.filter((id) => !state.done[id].correct).length;
   const limit = view.limit || LIST_PAGE;
   const tab = (key, label) =>
@@ -518,6 +589,7 @@ function completedView() {
     : "";
   return `${topBar("Completed", { back: true })}
   <main>
+    <select class="type-select" data-change="type-filter" aria-label="Question type">${typeOptions}</select>
     <div class="segmented">${tab("all", `All (${all.length})`)}${tab("wrong", `Wrong (${wrong})`)}${tab("correct", `Correct (${all.length - wrong})`)}</div>
     ${list.length ? `<section class="card"><ul class="history">${rows}</ul></section>` : empty}
     ${list.length > limit ? `<button class="btn block" data-action="more">Show more (${list.length - limit} left)</button>` : ""}
@@ -676,14 +748,22 @@ const actions = {
     else go({ name: "home" }, { replace: true });
   },
 
-  completed: () => go({ name: "completed", filter: "all" }),
-  filter: (d) => go({ name: "completed", filter: d.filter }, { replace: true }),
+  completed: () => go({ name: "completed", filter: "all", type: state.focus }),
+  filter: (d) => go({ name: "completed", filter: d.filter, type: view.type || "all" }, { replace: true }),
+
+  focus(d) {
+    if (d.type === state.focus) return;
+    state.focus = d.type;
+    refreshSet();
+    render();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  },
   more() {
     view.limit = (view.limit || LIST_PAGE) + LIST_PAGE;
     history.replaceState(view, "");
     render();
   },
-  review: (d) => go({ name: "review", id: d.id, filter: view.filter || "all" }),
+  review: (d) => go({ name: "review", id: d.id, filter: view.filter || "all", type: view.type || "all" }),
   "review-nav"(d) {
     if (d.id) go({ ...view, id: d.id }, { replace: true });
   },
@@ -797,6 +877,12 @@ app.addEventListener("click", (e) => {
   const el = e.target.closest("[data-action]");
   if (!el || el.disabled) return;
   actions[el.dataset.action]?.(el.dataset, el);
+});
+
+app.addEventListener("change", (e) => {
+  if (e.target.dataset.change === "type-filter") {
+    go({ name: "completed", filter: view.filter || "all", type: e.target.value }, { replace: true });
+  }
 });
 
 // ---------- start ----------

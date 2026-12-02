@@ -379,3 +379,31 @@ main.quiz { padding-bottom: 96px; }
 .zoom-scroll img { display: block; width: auto; max-width: none; height: auto; min-width: 160%; background: #fff; border-radius: 6px; }
 .row-main { min-width: 0; }
 .row-main small { overflow-wrap: anywhere; }
+
+/* ---------- practice by type ---------- */
+
+.card h4 .zh { font-weight: 500; text-transform: none; letter-spacing: 0; }
+.type-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.type-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 12px;
+  text-align: left;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.type-row.on { border-color: var(--brand); background: var(--brand-soft); }
+.type-row:disabled { opacity: 0.5; cursor: default; }
+.type-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.type-main b { font-size: 0.95rem; }
+.type-main small { color: var(--muted); font-size: 0.8rem; }
+.acc { flex: none; min-width: 48px; text-align: center; font-weight: 700; font-size: 0.85rem; padding: 3px 8px; border-radius: 99px; background: var(--line); color: var(--muted); }
+.acc.good { background: var(--ok-soft); color: var(--ok); }
+.acc.mid { background: #fff4d6; color: #8a5a00; }
+.acc.weak { background: var(--no-soft); color: var(--no); }
+@media (prefers-color-scheme: dark) { .acc.mid { background: #3a3014; color: #f3c35b; } }
+.type-select { width: 100%; min-height: 46px; padding: 8px 12px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--surface); font-weight: 600; }

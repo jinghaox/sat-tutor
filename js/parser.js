@@ -124,7 +124,7 @@ function toQuestion(block) {
     passage,
     stem,
     options,
-    category: categorize(stem, texts.join(" ")),
+    category: categorize(stem, texts.join(" "), options, texts.length < pre.length + 1),
     answer,
   };
 }
@@ -168,18 +168,44 @@ export function splitSentences(text) {
   return out;
 }
 
-export function categorize(stem, passage = "") {
+// The official digital-SAT Reading and Writing question types, grouped by domain.
+export const DOMAINS = [
+  { name: "Information and Ideas", zh: "信息与观点", types: ["Central Ideas and Details", "Command of Evidence (Textual)", "Command of Evidence (Quantitative)", "Inferences"] },
+  { name: "Craft and Structure", zh: "写作技巧与结构", types: ["Words in Context", "Text Structure and Purpose", "Cross-Text Connections"] },
+  { name: "Expression of Ideas", zh: "观点表达", types: ["Rhetorical Synthesis", "Transitions"] },
+  { name: "Standard English Conventions", zh: "标准英语规范", types: ["Boundaries", "Form, Structure, and Sense"] },
+];
+export const OTHER_TYPE = "Other";
+
+// Tags a question with its official type from the way it is asked. A best guess, not an official label.
+export function categorize(stem, passage = "", options = {}, hasImage = false) {
   const s = stem.toLowerCase();
-  if (/text 1/i.test(passage) && /text 2/i.test(passage)) return "Cross-Text Connections";
-  if (s.includes("most nearly mean") || s.includes("logical and precise word")) return "Words in Context";
-  if (s.includes("conventions of standard english")) return "Standard English Conventions";
-  if (s.includes("logical transition")) return "Transitions";
-  if (s.includes("from the notes") || s.includes("from the given sentences")) return "Rhetorical Synthesis";
-  if (/most lo\w*ically completes/.test(s)) return "Inferences";
-  if (/main (idea|purpose)|overall structure|function of/.test(s)) return /main idea/.test(s) ? "Central Ideas and Details" : "Text Structure and Purpose";
-  if (/support|weaken|undermine|data from|graph|table|illustrate/.test(s)) return "Command of Evidence";
-  if (/according to the text|based on the text|best states/.test(s)) return "Central Ideas and Details";
-  return "Reading and Writing";
+  const all = (passage + " " + stem).toLowerCase();
+  const test = (re) => re.test(s) || re.test(all);
+
+  // Patterns are loose on purpose: scanned stems contain typos like "conventons", "Engllsh", "loglcally".
+  if (test(/conven\w*ons? of standard eng\w*sh/)) {
+    // Choices that differ only in punctuation test Boundaries; otherwise word forms (tense, agreement, ...).
+    const bare = Object.values(options).map((o) => o.toLowerCase().replace(/[^a-z0-9]/g, ""));
+    return bare.length === 4 && bare.every((b) => b === bare[0]) ? "Boundaries" : "Form, Structure, and Sense";
+  }
+  if (test(/logical trans\w*/)) return "Transitions";
+  if (test(/from the notes|fro\w the given sentences/)) return "Rhetorical Synthesis";
+  if (/\btext 1\b/.test(all) && /\btext 2\b/.test(all)) return "Cross-Text Connections";
+  if (test(/most nearly mean|logical and ?precise/)) return "Words in Context";
+  if (/\b(table|graph|chart)\b/.test(s) || test(/data from the (table|graph|chart)/) || (hasImage && /support|weaken|complete|claim/.test(s))) {
+    return "Command of Evidence (Quantitative)";
+  }
+  if (/\b(support|supports|weaken|undermine|challenge|illustrates?)\b/.test(s) || /which (finding|quotation)/.test(s)) {
+    return "Command of Evidence (Textual)";
+  }
+  if (/most lo\w*ally completes|reasonably be inferred|most likely (infer|conclude)/.test(s)) return "Inferences";
+  if (/main purpose|overall structure|function of|best describes how|primarily (in order to|to)|rhetorical/.test(s)) return "Text Structure and Purpose";
+  if (/main (idea|topic)|according to the text|based on the texts?|best states|makes which point|most strongly suggest|best describes|best supported by|what claim|which contrast|which question does the text|what does the text (indicate|reveal|say)|which choice best/.test(s)) {
+    return "Central Ideas and Details";
+  }
+  if (/most lo\w*ally completes/.test(all)) return "Inferences";
+  return OTHER_TYPE;
 }
 
 // Letters and digits only: used to spot the same question scanned twice.

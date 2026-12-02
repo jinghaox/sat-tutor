@@ -3,7 +3,8 @@
 A phone-friendly web app for daily SAT Reading and Writing practice.
 
 - **10 questions at a time**: picked at random from the questions not completed yet in `resource/sat_source.md`. A new set starts each day, or any time with **↻ New 10 questions**.
-- **Completed**: every answered question is archived there, with All / Wrong / Correct filters, so it can be reviewed later with its AI Analysis and Mock Tests.
+- **Practice by type**: pick one of the official SAT Reading and Writing question types (e.g. Command of Evidence) to get questions of only that type. Each type shows its accuracy so far, so weak types stand out. Types are tagged automatically from how each question is worded, so a few may be off.
+- **Completed**: every answered question is archived there, with a type filter and All / Wrong / Correct filters, so it can be reviewed later with its AI Analysis and Mock Tests.
 - **Instant marking**: each answer is checked as soon as it is submitted, with a results page at the end.
 - **Charts**: chart questions show the embedded image; tap it to enlarge. The image is also sent to the AI.
 - **AI Analysis**: explains the knowledge point a question tests and the best way to tackle it. Generated once per question, then saved and shown instantly afterwards.
